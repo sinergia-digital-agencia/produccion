@@ -642,6 +642,9 @@ const dm = s => { const d = parse(s); return d.getDate() + ' ' + MESES[d.getMont
 const rango = a => !a ? '—' : (a[0] === a[1] ? dm(a[0]) : dm(a[0]) + ' – ' + dm(a[1]));
 const mesLabel = ym => MESES_L[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4);
 const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+// La clave se recuerda solo en esta pestaña: si la página se recarga sigue dentro; al cerrar la pestaña o el navegador, la pide de nuevo
+const ssGet = k => { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } };
+const ssSet = (k, v) => { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch (e) {} };
 const lsSet = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} };
 const setSync = (st, txt) => { $('dot').className = 'dot' + (st === 'err' ? ' err' : st === 'sync' ? ' sync' : ''); $('estado-sync').textContent = txt; };
 const loading = (on, t) => { $('loading').hidden = !on; if (t) $('loading-txt').textContent = t; };
@@ -887,13 +890,14 @@ async function entrar(c) {
   CODE = c;
   try {
     await cargar();
+    ssSet('prod_code', c);
     $('login').hidden = true; $('app').hidden = false;
     $('hoy-label').textContent = corta(S.hoy);
     if (!mes) mes = mesInicial();
     YO = lsGet('prod_yo');
     nav(); render();
   } catch (e) {
-    CODE = ''; lsSet('prod_code', '');
+    CODE = ''; lsSet('prod_code', ''); ssSet('prod_code', '');
     $('login').hidden = false; $('app').hidden = true;
     $('login-err').textContent = e.message;
   }
@@ -1860,7 +1864,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act, id = el.dataset.id, d = el.dataset;
   if (a === 'entrar') entrar($('code').value.trim());
-  else if (a === 'salir') { lsSet('prod_code', ''); location.reload(); }
+  else if (a === 'salir') { lsSet('prod_code', ''); ssSet('prod_code', ''); location.reload(); }
   else if (a === 'recargar') { cargar().then(render).catch(err => { setSync('err', 'Error'); alert(err.message); }); }
   else if (a === 'nav') { view = d.v; render(); window.scrollTo(0, 0); }
   else if (a === 'mes') { mes = d.d === '0' ? mesInicial() : mesAdd(mes, parseInt(d.d)); render(); }
@@ -1929,7 +1933,7 @@ $('code').addEventListener('keydown', e => { if (e.key === 'Enter') entrar($('co
 
 // ═════════ INICIO ═════════
 // La clave no se guarda: se pide cada vez que se abre la página. Se borra cualquier clave que haya quedado guardada antes.
-(function init() { lsSet('prod_code', ''); })();
+(function init() { lsSet('prod_code', ''); const c = ssGet('prod_code'); if (c) entrar(c); })();
 </script>
 </body>
 </html>
