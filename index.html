@@ -439,6 +439,22 @@ function demandaMes(clientes, etapas, equipo) {
   clientes.forEach(c => { if (c.traficoMes > 0) { const ps = personasDe('trafico', equipo, c.asig); ps.forEach(p => { d[p.nombre] = (d[p.nombre] || 0) + c.traficoMes / ps.length; }); } });
   return d;
 }
+// Cuello de botella por ROL: las piezas que caben en un rol son la suma de lo que le cabe a cada persona que lo cubre
+// (por ejemplo, guion = Alejandra + Evonny). El cuello es el rol con menos espacio, no la persona más ocupada.
+function cuelloDe(cap) {
+  if (!cap || !cap.length) return null;
+  const roles = {};
+  S.etapas.filter(e => esPieza(e) && e.rol && e.rol !== 'cliente').forEach(e => { roles[e.rol] = 1; });
+  let best = null;
+  Object.keys(roles).forEach(rol => {
+    const ps = cap.filter(x => x.margen !== null && String((S.equipo.find(p => p.nombre === x.nombre) || {}).roles || '').split(',').map(r => r.trim()).includes(rol));
+    if (!ps.length) return;
+    const margen = ps.reduce((a, x) => a + x.margen, 0), c = ps.reduce((a, x) => a + x.cap, 0), d = ps.reduce((a, x) => a + x.demanda, 0);
+    const o = { rol, nombre: ps.map(x => x.nombre).join(' + '), margen, pct: c ? d / c : 0, enVentana: ps.every(x => x.enVentana), cap: c, demanda: d };
+    if (!best || o.margen < best.margen) best = o;
+  });
+  return best || cap.filter(x => x.margen !== null).sort((a, b) => a.margen - b.margen)[0] || null;
+}
 // Ocupación y cuántas piezas más caben por persona (con el umbral de planificación)
 // Horas de una persona entre dos fechas (inclusive)
 function capRango(p, a, b, fer) { let t = 0; for (let f = a; f <= b; f = addDays(f, 1)) t += horasDelDia(p, f, fer); return t; }
@@ -871,7 +887,6 @@ async function entrar(c) {
   CODE = c;
   try {
     await cargar();
-    lsSet('prod_code', c);
     $('login').hidden = true; $('app').hidden = false;
     $('hoy-label').textContent = corta(S.hoy);
     if (!mes) mes = mesInicial();
@@ -966,7 +981,7 @@ function htmlCola() {
 function vDashboard() {
   const ym = mes, R = resumenMes(ym, S.tareas, S.extras, S.hoy), cap = capacidadActual(ym), todos = lotes(S.tareas), max = rondasMax(), hm = S.hoy.slice(0, 7);
   const kpi = (cl, t, v, s) => '<div class="kpi ' + cl + '"><small>' + t + '</small><b>' + v + '</b><span>' + s + '</span></div>';
-  const cuello = cap.filter(x => x.margen !== null).sort((a, b) => a.margen - b.margen)[0];
+  const cuello = cuelloDe(cap);
   let h = htmlVersion(false) + '<div class="head"><h2>Dashboard · ' + mesLabel(ym) + '</h2><div class="row"><button class="btn sm" data-act="mes" data-d="-1"><i class="ti ti-chevron-left"></i></button><button class="btn sm" data-act="mes" data-d="0">Este mes</button><button class="btn sm" data-act="mes" data-d="1"><i class="ti ti-chevron-right"></i></button></div></div>';
   const pct = R.plan ? Math.round(R.entregadas / R.plan * 100) : 0;
   h += '<div class="kpis">' +
@@ -1565,7 +1580,7 @@ function vSimulador() {
   let h = '<div class="head"><h2>Simulador de nuevos clientes</h2></div><p class="sub" style="margin-bottom:10px">Antes de ofrecer un cupo: ¿en qué fecha podría recibir su contenido sin que nadie se pase de sus horas? Se suma su trabajo a todo lo que ya está comprometido.</p>';
   h += '<div class="card"><div class="row"><div><label class="l">Piezas por mes</label><input type="number" id="sim-piezas" min="1" value="' + sim.piezas + '" style="width:120px"></div><div><label class="l">Fecha del onboarding</label><input type="date" id="sim-entra" value="' + esc(sim.entra || S.hoy) + '"></div><div><label class="l">Investigación y onboarding (días hábiles)</label><input type="number" id="sim-invd" min="0" value="' + (sim.invd == null ? diasInv() : sim.invd) + '" style="width:120px"></div></div><div class="sub" style="margin-top:4px">Tu proceso dice 7 a 15 días. Es tiempo corrido del cliente (brief, accesos, estrategia); el trabajo nuestro son 8 h. Nada de su contenido puede empezar antes de que termine.</div><label class="l">¿Qué incluiría?</label><div class="check-grid" id="sim-incl">' + ['guion', 'grabacion', 'edicion', 'trafico'].map(k => '<label><input type="checkbox" value="' + k + '" ' + (sim.incl.includes(k) ? 'checked' : '') + '> ' + SERV[k] + '</label>').join('') + '</div><label class="l" style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" id="sim-inv" style="width:auto" ' + (sim.inv ? 'checked' : '') + '> Incluir la investigación inicial (8 h de Alejandra)</label><div style="margin-top:14px"><button class="btn p" data-act="sim"><i class="ti ti-player-play"></i>Simular</button></div></div>';
   if (sim.res) {
-    const r = sim.res, cu = r.cap[0];
+    const r = sim.res, cu = cuelloDe(r.cap);
     if (cu) h += '<div class="alert ' + (sim.piezas > cu.margen ? 'r' : 'i') + '">Hoy, con lo que ya tienen contratado, el cuello de botella es <b>' + esc(cu.nombre) + '</b> (' + Math.round(cu.pct * 100) + '% de ' + (cu.enVentana ? 'su tramo de edición' : 'su mes') + '): caben <b>≈ ' + cu.margen + ' piezas más en este ciclo</b> sin pasar del ' + Math.round(umbral() * 100) + '%.' + (sim.piezas > cu.margen ? ' Un cliente de ' + sim.piezas + ' piezas <b>supera ese margen</b>: haría falta más horas de ' + esc(cu.nombre) + ' o alguien más.' : '') + '</div>';
     if (r.movido) h += '<div class="alert w">El ' + corta(r.movido.de) + ' <b>' + esc(r.movido.quien) + '</b> ya tiene el día lleno: la sesión de onboarding (2 h) se puede hacer el <b>' + corta(r.movido.a) + '</b>, y la investigación cuenta desde ahí.</div>';
     if (r.found.length) {
@@ -1677,7 +1692,7 @@ function vPlan() {
   const nominal = mesAdd(mesPlan, 1) + '-' + pad(topeDia()), nolab = parse(nominal).getDay() === 0 && esFeriado(nominal, FER()) ? 'es domingo y feriado' : (parse(nominal).getDay() === 0 ? 'cae domingo' : 'es feriado'), ls = lotes(S.tareas);
   let h = '<div class="head"><h2>Plan del mes · entregas de ' + mesLabel(mesPlan) + '</h2><div class="row"><button class="btn sm" data-act="plan-mes" data-d="-1"><i class="ti ti-chevron-left"></i></button><button class="btn sm" data-act="plan-mes" data-d="0">Próximo ciclo</button><button class="btn sm" data-act="plan-mes" data-d="1"><i class="ti ti-chevron-right"></i></button></div></div>';
   h += '<p class="sub" style="margin-bottom:10px">Propone la fecha de entrega de cada cliente para que todos tengan su contenido listo a más tardar el <b>' + corta(P.tope) + '</b>' + (P.tope !== nominal ? ' (el ' + dm(nominal) + ' ' + nolab + ': se adelanta al último día laborable)' : '') + ', dejando <b>' + reservaDias() + ' día' + (reservaDias() === 1 ? '' : 's') + ' laborable' + (reservaDias() === 1 ? '' : 's') + ' de reserva</b>. El cliente con más edición va primero; Juan Pablo edita en fila sin mezclarse, y cada fecha es la más tardía que no rompe esa fila.</p>';
-  const cu = P.cap.filter(x => x.margen !== null).sort((a, b) => a.margen - b.margen)[0], antes = P.plan.filter(x => x.desde && x.desde < S.hoy);
+  const cu = cuelloDe(P.cap), antes = P.plan.filter(x => x.desde && x.desde < S.hoy);
   h += '<div class="kpis">' + '<div class="kpi"><small>Tramo de edición</small><b>' + rango([P.ventana.ini, P.ventana.fin]) + '</b><span>desde que llega el primer material hasta el tope menos la reserva</span></div>' + (cu ? '<div class="kpi ' + (cu.margen < 10 ? 'over' : (cu.margen < 30 ? 'warn' : 'ok')) + '"><small>Piezas más que caben</small><b>≈ ' + cu.margen + '</b><span>cuello de botella: ' + esc(cu.nombre) + ' (' + Math.round(cu.pct * 100) + '% de su tramo)</span></div>' : '') + '<div class="kpi"><small>Clientes en este ciclo</small><b>' + P.plan.length + '</b><span>' + P.plan.reduce((a, x) => a + x.item.c.piezas, 0) + ' piezas</span></div></div>';
   if (antes.length) h += '<div class="alert r">Para este ciclo ya no alcanza el tiempo desde cero: <b>' + antes.map(x => esc(x.item.c.nombre)).join(', ') + '</b> debería' + (antes.length > 1 ? 'n' : '') + ' haber empezado el ' + corta(antes.map(x => x.desde).sort()[0]) + '. Mira la <b>Cola de edición</b> del Dashboard para ver qué se alcanza hoy, o pasa al ciclo siguiente.</div>';
   if (P.fuera.length) h += '<div class="alert i">No entran en este ciclo (fuera de su primera/última entrega): ' + P.fuera.map(c => esc(c.nombre)).join(', ') + '.</div>';
@@ -1913,7 +1928,8 @@ document.addEventListener('change', e => { const i = e.target; if (i && i.closes
 $('code').addEventListener('keydown', e => { if (e.key === 'Enter') entrar($('code').value.trim()); });
 
 // ═════════ INICIO ═════════
-(function init() { const guardado = lsGet('prod_code'); if (guardado) entrar(guardado); })();
+// La clave no se guarda: se pide cada vez que se abre la página. Se borra cualquier clave que haya quedado guardada antes.
+(function init() { lsSet('prod_code', ''); })();
 </script>
 </body>
 </html>
