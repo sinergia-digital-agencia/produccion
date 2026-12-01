@@ -1132,7 +1132,7 @@ function vCalendario() {
 // Una fila por tarea suelta (o por pieza cuando se despliega un grupo)
 function filaTarea(t) {
   return '<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding:8px 0"><div><b>' + esc(t.cliente) + '</b> · ' + (t.pieza === '0' ? 'Lote' : 'Pieza ' + esc(t.pieza)) + ' · ' + esc(t.etapaNombre) + '<br><span class="sub">' + corta(t.fecha) + ' · <span class="badge b-' + SLUG[t.estado] + '">' + esc(t.estado) + '</span>' + (t.notas ? ' · ' + esc(t.notas) : '') + '</span></div><div class="row">' +
-    (t.etapa === 'calidad' ? '<button class="btn sm p" data-act="irPiezas">Revisar</button>' : (t.estado !== 'En curso' ? '<button class="btn sm" data-act="rapido" data-id="' + esc(t.id) + '" data-e="En curso">Empezar</button>' : '') + '<button class="btn sm p" data-act="rapido" data-id="' + esc(t.id) + '" data-e="Listo"><i class="ti ti-check"></i>Listo</button>') +
+    (t.etapa === 'calidad' ? '<button class="btn sm p" data-act="grupo" data-k="' + esc(t.clienteId + '|' + t.ciclo + '|calidad') + '" data-r="' + esc(t.responsable) + '">Revisar</button>' : (t.estado !== 'En curso' ? '<button class="btn sm" data-act="rapido" data-id="' + esc(t.id) + '" data-e="En curso">Empezar</button>' : '') + '<button class="btn sm p" data-act="rapido" data-id="' + esc(t.id) + '" data-e="Listo"><i class="ti ti-check"></i>Listo</button>') +
     '<button class="btn sm" data-act="tarea" data-id="' + esc(t.id) + '">Abrir</button></div></div>';
 }
 // Una fila por cliente + etapa: se marcan todas de una y solo se desmarcan las que faltan
@@ -1144,7 +1144,7 @@ function filaGrupo(g) {
   return '<div class="gfila"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><b>' + esc(g.cliente) + '</b> · ' + esc(g.nombre) + ' · ' + g.tareas.length + ' pieza' + (g.tareas.length === 1 ? '' : 's') +
     '<br><span class="sub">' + (g.fecha === g.fin ? corta(g.fecha) : dm(g.fecha) + ' – ' + dm(g.fin)) + ' · ' + hechas + ' de ' + todas.length + ' listas' + (cc ? ' · <span class="badge b-cambios">' + cc + ' con cambios</span>' : '') + (faltan.length && faltan.length <= 8 ? ' · faltan: ' + faltan.join(', ') : '') + '</span>' +
     '<div class="prog" style="max-width:260px"><i style="width:' + Math.round(hechas / Math.max(1, todas.length) * 100) + '%"></i></div></div>' +
-    '<div class="row"><button class="btn sm p" data-act="grupo" data-k="' + esc(g.key) + '" data-r="' + esc(resp) + '"><i class="ti ti-checks"></i>' + (g.etapa === 'calidad' ? 'Revisar' : 'Marcar listas') + '</button><button class="btn sm" data-act="grupo-ver" data-k="' + esc(g.key + '|' + resp) + '">' + (abierto ? 'Ocultar piezas' : 'Ver piezas') + '</button></div></div>' +
+    '<div class="row"><button class="btn sm p" data-act="grupo" data-k="' + esc(g.key) + '" data-r="' + esc(resp) + '"><i class="ti ti-checks"></i>' + (g.etapa === 'calidad' ? 'Marcar revisión' : 'Marcar listas') + '</button><button class="btn sm" data-act="grupo-ver" data-k="' + esc(g.key + '|' + resp) + '">' + (abierto ? 'Ocultar piezas' : 'Ver piezas') + '</button></div></div>' +
     (abierto ? '<div class="gsub">' + g.tareas.map(filaTarea).join('') + '</div>' : '') + '</div>';
 }
 const gruposAbiertos = new Set();
@@ -1215,10 +1215,17 @@ function abrirGrupo(key, resp) {
   if (!lista.length) { alert('No quedan piezas pendientes en este grupo.'); return; }
   const qa = etapa === 'calidad', nombre = String(lista[0].t.etapaNombre).split(' (')[0];
   grupoCtx = { tipo: qa ? 'calidad' : 'etapa', cid, ciclo, etapa, lista };
-  const noLista = x => qa && x.p.edicion && x.p.edicion.estado !== 'Listo' ? 'Aún en edición' : '';
+  if (qa) {
+    openModal('<h3>Control de calidad · ' + esc(l.cliente) + '</h3><div class="sub">' + esc(loteLabel(l)) + ' · ' + lista.length + ' video' + (lista.length === 1 ? '' : 's') + '</div>' +
+      '<p style="margin-top:10px">Marca la revisión del lote como hecha. Lo que haya que corregir se coordina por el grupo interno; aquí solo queda anotado.</p>' +
+      '<label class="l">Comentario (opcional)</label><textarea id="g-nota" rows="3" placeholder="Ej: todo ok, enviado al cliente · o: se mandó a corregir el 3 y el 7 (fecha en pantalla)"></textarea>' +
+      '<div class="btns"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn p" data-act="grupo-ok"><i class="ti ti-checks"></i>Revisión hecha</button></div>');
+    return;
+  }
   openModal('<h3>' + esc(nombre) + ' · ' + esc(l.cliente) + '</h3><div class="sub">' + esc(loteLabel(l)) + ' · ' + lista.length + ' pendiente' + (lista.length === 1 ? '' : 's') + '</div>' +
     '<p style="margin-top:10px">' + (qa ? 'Las marcadas quedan <b>aprobadas</b> (con el checklist completo). Desmarca las que no pasan.' : 'Las marcadas quedan <b>listas</b>. Desmarca solo las que faltan.') + '</p>' +
-    pickHTML(lista, x => !noLista(x), noLista) +
+    (sinEditar.length ? '<div class="alert w" style="margin:8px 0">' + (sinEditar.length === lista.length ? 'Ninguna' : 'Las piezas ' + sinEditar.join(', ') + ' no') + ' figura' + (sinEditar.length === lista.length ? '' : 'n') + ' como editada' + (sinEditar.length === 1 ? '' : 's') + ' todavía. Si ya tienes el video y lo apruebas, la edición también queda marcada como lista.</div>' : '') +
+    pickHTML(lista, () => true) +
     (qa ? '<label class="l">Las desmarcadas</label><select id="g-modo"><option value="nada">Aún no las reviso</option><option value="cambios">Necesitan corrección (vuelven a edición)</option></select><label class="l">¿Qué hay que corregir? (se anota en cada una)</label><textarea id="g-nota" rows="2"></textarea>' : '') +
     '<div class="btns"><button class="btn" data-act="cerrar">Cancelar</button><button class="btn p" data-act="grupo-ok"><i class="ti ti-check"></i>Guardar</button></div>');
 }
@@ -1259,8 +1266,12 @@ async function guardarGrupo() {
     si.forEach(pz => { const p = P(pz), t = p[G.etapa]; up(t, { estado: 'Listo' });
       if (G.etapa === 'edicion' && t.estado === 'Con cambios') { if (p.revvideo && p.revvideo.estado === 'Con cambios') up(p.revvideo, { estado: 'En revisión' }); if (p.calidad && p.calidad.estado === 'Con cambios') up(p.calidad, { estado: 'Pendiente', checklist: '' }); } });
   } else if (G.tipo === 'calidad') {
+    // Revisión del lote completo: todo queda revisado (y editado); el comentario se anota si lo hay
+    const items = checklistItems().join('|'), com = ($('g-nota') ? $('g-nota').value : '').trim();
+    G.lista.forEach(x => { const p = x.p, c = { estado: 'Listo', checklist: items }; if (com) c.notas = nota(p.calidad, 'Calidad: ' + com); up(p.calidad, c); if (p.edicion && p.edicion.estado !== 'Listo') up(p.edicion, { estado: 'Listo' }); });
+  } else if (G.tipo === 'calidad-viejo') {
     const items = checklistItems().join('|');
-    si.forEach(pz => up(P(pz).calidad, { estado: 'Listo', checklist: items }));
+    si.forEach(pz => { const p = P(pz); up(p.calidad, { estado: 'Listo', checklist: items }); if (p.edicion && p.edicion.estado !== 'Listo') up(p.edicion, { estado: 'Listo' }); });
     if (modo === 'cambios') no.forEach(pz => { const p = P(pz); up(p.calidad, { estado: 'Con cambios', checklist: '', notas: nota(p.calidad, 'Calidad: ' + txt) }); up(p.edicion, { estado: 'Con cambios', notas: nota(p.edicion, 'Calidad: ' + txt) }); });
   } else if (G.tipo === 'resp-guion') {
     up(G.l.lote.aprobguion, { estado: 'Listo' });
